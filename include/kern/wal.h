@@ -20,6 +20,10 @@ class WriteAheadLog {
   // Corrupted or incomplete records raise an exception.
   void replay(VectorIndex& index) const;
 
+  // Remove an incomplete final record, preserving valid earlier records.
+  // Corrupted complete records are rejected.
+  bool repair_truncated_tail() const;
+
  private:
   std::filesystem::path path_;
 };

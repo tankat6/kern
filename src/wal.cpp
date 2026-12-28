@@ -229,4 +229,62 @@ void WriteAheadLog::replay(VectorIndex& index) const {
   }
 }
 
+
+bool WriteAheadLog::repair_truncated_tail() const {
+  if (!std::filesystem::exists(path_)) {
+    return false;
+  }
+
+  const Bytes bytes = read_all(path_);
+
+  if (bytes.size() < 8) {
+    throw std::runtime_error("invalid WAL header");
+  }
+
+  for (std::size_t i = 0; i < 8; ++i) {
+    if (bytes[i] != static_cast<std::uint8_t>(kMagic[i])) {
+      throw std::runtime_error("invalid WAL magic");
+    }
+  }
+
+  std::size_t pos = 8;
+  std::size_t valid_end = 8;
+  bool truncated = false;
+
+  while (pos < bytes.size()) {
+    if (bytes.size() - pos < 4) {
+      truncated = true;
+      break;
+    }
+
+    const auto length = get(bytes, pos, 4);
+
+    if (length < 13 || length > kMaxRecord) {
+      throw std::runtime_error("invalid WAL record length");
+    }
+
+    if (bytes.size() - pos < length + 8) {
+      truncated = true;
+      break;
+    }
+
+    pos += static_cast<std::size_t>(length) + 8;
+    valid_end = pos;
+  }
+
+  // Verify the complete prefix, including checksums and structure,
+  // before changing the file.
+  const Bytes prefix(bytes.begin(),
+                     bytes.begin() +
+                         static_cast<std::ptrdiff_t>(valid_end));
+  parse(prefix);
+
+  if (!truncated) {
+    return false;
+  }
+
+  std::filesystem::resize_file(path_, valid_end);
+  return true;
+}
+
 }  // namespace kern

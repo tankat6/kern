@@ -137,5 +137,72 @@ TEST_F(WalTest, ReplaysIntoSnapshotIndex) {
   std::filesystem::remove(snapshot);
 }
 
+
+TEST_F(WalTest, RepairsIncompleteLastRecord) {
+  WriteAheadLog wal(path_);
+  wal.append_insert(1, std::vector<float>{1, 2});
+  wal.append_insert(2, std::vector<float>{3, 4});
+
+  std::filesystem::resize_file(
+      path_, std::filesystem::file_size(path_) - 3);
+
+  EXPECT_TRUE(wal.repair_truncated_tail());
+
+  VectorIndex recovered(2);
+  wal.replay(recovered);
+
+  EXPECT_EQ(recovered.size(), 1u);
+  EXPECT_EQ(recovered.search(
+      std::vector<float>{1, 2}, 1)[0].id, 1u);
+
+  wal.append_insert(3, std::vector<float>{5, 6});
+
+  VectorIndex reopened(2);
+  wal.replay(reopened);
+  EXPECT_EQ(reopened.size(), 2u);
+}
+
+TEST_F(WalTest, RepairsPartialRecordHeader) {
+  WriteAheadLog wal(path_);
+  wal.append_insert(1, std::vector<float>{1, 2});
+
+  {
+    std::ofstream out(path_,
+                      std::ios::binary | std::ios::app);
+    out.put('X');
+    out.put('Y');
+  }
+
+  EXPECT_TRUE(wal.repair_truncated_tail());
+
+  VectorIndex restored(2);
+  wal.replay(restored);
+  EXPECT_EQ(restored.size(), 1u);
+
+  EXPECT_FALSE(wal.repair_truncated_tail());
+}
+
+TEST_F(WalTest, RefusesToRepairCorruptedCompleteRecord) {
+  WriteAheadLog wal(path_);
+  wal.append_insert(1, std::vector<float>{1, 2});
+
+  const auto original_size =
+      std::filesystem::file_size(path_);
+
+  {
+    std::fstream stream(
+        path_, std::ios::binary |
+                   std::ios::in | std::ios::out);
+    stream.seekp(15);
+    stream.put('X');
+  }
+
+  EXPECT_THROW(wal.repair_truncated_tail(),
+               std::runtime_error);
+
+  EXPECT_EQ(std::filesystem::file_size(path_),
+            original_size);
+}
+
 }  // namespace
 }  // namespace kern
