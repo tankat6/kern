@@ -1,0 +1,2 @@
+# Normalize line endings so Windows/WSL and macOS checkouts behave the same.
+* text=auto eol=lf
