@@ -3,6 +3,7 @@
 #include "kern/types.h"
 
 #include <cstddef>
+#include <filesystem>
 #include <unordered_map>
 #include <vector>
 
@@ -27,6 +28,12 @@ class VectorIndex {
   // Find up to k closest vectors, ordered by distance.
   std::vector<SearchResult> search(VectorView query,
                                    std::size_t k) const;
+
+  // Save a versioned snapshot to disk.
+  void save(const std::filesystem::path& path) const;
+
+  // Load a saved snapshot into a new index.
+  static VectorIndex load(const std::filesystem::path& path);
 
   std::size_t size() const noexcept;
   std::size_t dimensions() const noexcept;
