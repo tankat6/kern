@@ -27,6 +27,7 @@ add_executable(kern_tests
   vector_index_test.cpp
   snapshot_test.cpp
   wal_test.cpp
+  logged_vector_index_test.cpp
 )
 target_link_libraries(kern_tests PRIVATE kern::kern GTest::gtest_main)
 
