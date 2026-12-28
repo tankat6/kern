@@ -1,0 +1,232 @@
+#include "kern/wal.h"
+
+#include "kern/distance.h"
+
+#include <bit>
+#include <cstdint>
+#include <fstream>
+#include <limits>
+#include <stdexcept>
+#include <utility>
+#include <vector>
+
+namespace kern {
+namespace {
+
+using Bytes = std::vector<std::uint8_t>;
+
+constexpr char kMagic[] = "KERNWAL1";
+constexpr std::uint32_t kMaxRecord = 4 * 1024 * 1024;
+
+void put(Bytes& bytes, std::uint64_t value, int count) {
+  for (int i = 0; i < count; ++i) {
+    bytes.push_back(static_cast<std::uint8_t>(value & 255));
+    value >>= 8;
+  }
+}
+
+std::uint64_t get(const Bytes& bytes,
+                  std::size_t& pos, int count) {
+  if (pos > bytes.size() ||
+      bytes.size() - pos < static_cast<std::size_t>(count)) {
+    throw std::runtime_error("truncated WAL record");
+  }
+
+  std::uint64_t value = 0;
+  for (int i = 0; i < count; ++i) {
+    value |= std::uint64_t(bytes[pos++]) << (8 * i);
+  }
+  return value;
+}
+
+std::uint64_t checksum(const Bytes& bytes) {
+  std::uint64_t hash = 14695981039346656037ULL;
+  for (auto byte : bytes) {
+    hash ^= byte;
+    hash *= 1099511628211ULL;
+  }
+  return hash;
+}
+
+void write_bytes(std::ofstream& out, const Bytes& bytes) {
+  out.write(reinterpret_cast<const char*>(bytes.data()),
+            static_cast<std::streamsize>(bytes.size()));
+  if (!out) {
+    throw std::runtime_error("WAL write failed");
+  }
+}
+
+Bytes read_all(const std::filesystem::path& path) {
+  std::ifstream in(path, std::ios::binary);
+  if (!in) {
+    throw std::runtime_error("cannot open WAL");
+  }
+
+  return Bytes(
+      std::istreambuf_iterator<char>(in),
+      std::istreambuf_iterator<char>());
+}
+
+struct Record {
+  std::uint8_t operation;
+  VectorId id;
+  std::vector<float> values;
+};
+
+std::vector<Record> parse(const Bytes& bytes) {
+  if (bytes.size() < 8) {
+    throw std::runtime_error("invalid WAL header");
+  }
+
+  for (std::size_t i = 0; i < 8; ++i) {
+    if (bytes[i] != static_cast<std::uint8_t>(kMagic[i])) {
+      throw std::runtime_error("invalid WAL magic");
+    }
+  }
+
+  std::vector<Record> records;
+  std::size_t pos = 8;
+
+  while (pos < bytes.size()) {
+    const auto length = get(bytes, pos, 4);
+
+    if (length < 13 || length > kMaxRecord) {
+      throw std::runtime_error("invalid WAL record length");
+    }
+
+    if (bytes.size() - pos < length + 8) {
+      throw std::runtime_error("incomplete WAL record");
+    }
+
+    Bytes payload(bytes.begin() + static_cast<std::ptrdiff_t>(pos),
+                  bytes.begin() + static_cast<std::ptrdiff_t>(pos + length));
+    pos += static_cast<std::size_t>(length);
+
+    const auto stored_checksum = get(bytes, pos, 8);
+    if (checksum(payload) != stored_checksum) {
+      throw std::runtime_error("WAL checksum mismatch");
+    }
+
+    std::size_t offset = 0;
+    const auto operation =
+        static_cast<std::uint8_t>(get(payload, offset, 1));
+    const auto id = get(payload, offset, 8);
+    const auto dimensions = get(payload, offset, 4);
+
+    if (operation != 1 && operation != 2) {
+      throw std::runtime_error("unknown WAL operation");
+    }
+
+    if ((operation == 2 && dimensions != 0) ||
+        (operation == 1 &&
+         (dimensions == 0 ||
+          dimensions > (length - 13) / 4 ||
+          length != 13 + 4ULL * dimensions))) {
+      throw std::runtime_error("invalid WAL dimensions");
+    }
+
+    Record record{operation, id, {}};
+
+    for (std::uint32_t i = 0; i < dimensions; ++i) {
+      const auto bits =
+          static_cast<std::uint32_t>(get(payload, offset, 4));
+      record.values.push_back(std::bit_cast<float>(bits));
+    }
+
+    records.push_back(std::move(record));
+  }
+
+  return records;
+}
+
+void append_record(const std::filesystem::path& path,
+                   const Bytes& payload) {
+  if (payload.size() > kMaxRecord) {
+    throw std::invalid_argument("WAL record too large");
+  }
+
+  const bool exists = std::filesystem::exists(path);
+
+  if (exists) {
+    // Refuse to append to an already damaged log.
+    parse(read_all(path));
+  }
+
+  std::ofstream out(path, std::ios::binary | std::ios::app);
+  if (!out) {
+    throw std::runtime_error("cannot open WAL for append");
+  }
+
+  if (!exists) {
+    out.write(kMagic, 8);
+  }
+
+  Bytes record;
+  put(record, payload.size(), 4);
+  record.insert(record.end(), payload.begin(), payload.end());
+  put(record, checksum(payload), 8);
+
+  write_bytes(out, record);
+  out.flush();
+
+  if (!out) {
+    throw std::runtime_error("WAL flush failed");
+  }
+}
+
+}  // namespace
+
+WriteAheadLog::WriteAheadLog(std::filesystem::path path)
+    : path_(std::move(path)) {
+  if (path_.empty()) {
+    throw std::invalid_argument("WAL path is empty");
+  }
+}
+
+void WriteAheadLog::append_insert(VectorId id,
+                                  VectorView values) {
+  validate_vector(values);
+
+  if (values.size() > (kMaxRecord - 13) / 4) {
+    throw std::invalid_argument("vector too large for WAL");
+  }
+
+  Bytes payload;
+  put(payload, 1, 1);
+  put(payload, id, 8);
+  put(payload, values.size(), 4);
+
+  for (float value : values) {
+    put(payload, std::bit_cast<std::uint32_t>(value), 4);
+  }
+
+  append_record(path_, payload);
+}
+
+void WriteAheadLog::append_remove(VectorId id) {
+  Bytes payload;
+  put(payload, 2, 1);
+  put(payload, id, 8);
+  put(payload, 0, 4);
+
+  append_record(path_, payload);
+}
+
+void WriteAheadLog::replay(VectorIndex& index) const {
+  if (!std::filesystem::exists(path_)) {
+    return;
+  }
+
+  // Parse and validate all records before applying changes.
+  const auto records = parse(read_all(path_));
+
+  for (const auto& record : records) {
+    if (record.operation == 1) {
+      index.insert(record.id, record.values);
+    } else {
+      index.remove(record.id);
+    }
+  }
+}
+
+}  // namespace kern

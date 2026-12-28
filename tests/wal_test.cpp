@@ -1,0 +1,141 @@
+#include "kern/wal.h"
+
+#include <gtest/gtest.h>
+
+#include <chrono>
+#include <filesystem>
+#include <fstream>
+#include <stdexcept>
+#include <string>
+#include <vector>
+
+namespace kern {
+namespace {
+
+class WalTest : public ::testing::Test {
+ protected:
+  void SetUp() override {
+    auto stamp = std::chrono::steady_clock::now()
+                     .time_since_epoch().count();
+    path_ = std::filesystem::temp_directory_path() /
+            ("kern-wal-" + std::to_string(stamp));
+  }
+
+  void TearDown() override {
+    std::filesystem::remove(path_);
+  }
+
+  std::filesystem::path path_;
+};
+
+TEST_F(WalTest, ReplaysInsertions) {
+  WriteAheadLog wal(path_);
+  wal.append_insert(1, std::vector<float>{1, 2});
+  wal.append_insert(2, std::vector<float>{5, 6});
+
+  VectorIndex restored(2);
+  wal.replay(restored);
+
+  EXPECT_EQ(restored.size(), 2u);
+  EXPECT_EQ(restored.search(std::vector<float>{1, 2}, 1)[0].id,
+            1u);
+}
+
+TEST_F(WalTest, ReplaysUpdates) {
+  WriteAheadLog wal(path_);
+  wal.append_insert(1, std::vector<float>{9, 9});
+  wal.append_insert(1, std::vector<float>{1, 1});
+
+  VectorIndex restored(2);
+  wal.replay(restored);
+
+  EXPECT_EQ(restored.size(), 1u);
+  EXPECT_FLOAT_EQ(
+      restored.search(std::vector<float>{1, 1}, 1)[0].distance,
+      0.0f);
+}
+
+TEST_F(WalTest, ReplaysDeletions) {
+  WriteAheadLog wal(path_);
+  wal.append_insert(1, std::vector<float>{1, 2});
+  wal.append_insert(2, std::vector<float>{3, 4});
+  wal.append_remove(1);
+
+  VectorIndex restored(2);
+  wal.replay(restored);
+
+  ASSERT_EQ(restored.size(), 1u);
+  EXPECT_EQ(restored.search(std::vector<float>{3, 4}, 1)[0].id,
+            2u);
+}
+
+TEST_F(WalTest, MissingLogIsEmpty) {
+  WriteAheadLog wal(path_);
+  VectorIndex index(2);
+
+  EXPECT_NO_THROW(wal.replay(index));
+  EXPECT_EQ(index.size(), 0u);
+}
+
+TEST_F(WalTest, DetectsTruncatedRecord) {
+  WriteAheadLog wal(path_);
+  wal.append_insert(1, std::vector<float>{1, 2});
+
+  std::filesystem::resize_file(
+      path_, std::filesystem::file_size(path_) - 3);
+
+  VectorIndex index(2);
+  EXPECT_THROW(wal.replay(index), std::runtime_error);
+  EXPECT_EQ(index.size(), 0u);
+}
+
+TEST_F(WalTest, RejectsAppendingToDamagedLog) {
+  WriteAheadLog wal(path_);
+  wal.append_insert(1, std::vector<float>{1, 2});
+
+  std::filesystem::resize_file(
+      path_, std::filesystem::file_size(path_) - 2);
+
+  EXPECT_THROW(wal.append_remove(1), std::runtime_error);
+}
+
+TEST_F(WalTest, DetectsCorruption) {
+  WriteAheadLog wal(path_);
+  wal.append_insert(7, std::vector<float>{1, 2});
+
+  {
+    std::fstream out(path_,
+        std::ios::binary | std::ios::in | std::ios::out);
+    out.seekp(15);
+    out.put('X');
+  }
+
+  VectorIndex index(2);
+  EXPECT_THROW(wal.replay(index), std::runtime_error);
+}
+
+TEST_F(WalTest, ReplaysIntoSnapshotIndex) {
+  VectorIndex original(2);
+  original.insert(1, std::vector<float>{1, 1});
+
+  auto snapshot = path_;
+  snapshot += ".snapshot";
+
+  original.save(snapshot);
+
+  WriteAheadLog wal(path_);
+  wal.append_insert(2, std::vector<float>{2, 2});
+  wal.append_remove(1);
+
+  auto recovered = VectorIndex::load(snapshot);
+  wal.replay(recovered);
+
+  EXPECT_EQ(recovered.size(), 1u);
+  EXPECT_EQ(recovered.search(
+      std::vector<float>{2, 2}, 1)[0].id, 2u);
+
+  std::filesystem::remove(snapshot);
+}
+
+}  // namespace
+}  // namespace kern

@@ -27,6 +27,7 @@ add_library(kern
   src/distance.cpp
   src/vector_index.cpp
   src/snapshot.cpp
+  src/wal.cpp
 )
 add_library(kern::kern ALIAS kern)
 
