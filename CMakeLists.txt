@@ -25,6 +25,7 @@ endif()
 # Library ------------------------------------------------------------------
 add_library(kern
   src/distance.cpp
+  src/vector_index.cpp
 )
 add_library(kern::kern ALIAS kern)
 
