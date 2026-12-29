@@ -17,3 +17,6 @@ data/
 *.vaultdb
 *.wal
 bench/results/raw/
+
+# Local benchmark results
+benchmark-results/
