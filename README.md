@@ -1,86 +1,93 @@
-# kern
+# Kern
 
-A persistent vector database and similarity-search engine written from scratch in C++20.
+A lightweight C++20 vector search and storage engine with exact nearest-neighbor search, binary snapshots, write-ahead logging, and checkpoint-assisted recovery.
 
-`kern` is the storage and search layer of **Foundry**, a self-hosted retrieval and
-model-serving platform. The goal is to implement the hard parts directly (approximate
-nearest-neighbor search with HNSW, a write-ahead log, crash recovery and concurrent access) rather
-than wrapping FAISS, hnswlib or RocksDB. Those libraries may be used only as benchmark baselines.
+Kern is a systems programming project focused on vector indexing, persistence, data integrity, and measurable performance.
 
-> **Status: early development (v0.1 in progress).** Only the features under *Implemented* exist.
-> Everything else is planned and tracked in [docs/ROADMAP.md](docs/ROADMAP.md).
+## Features
 
-## Implemented
+- Exact top-K nearest-neighbor search
+- Squared Euclidean, cosine, and inner-product distance
+- Vector insertion, replacement, and deletion by ID
+- Deterministic search ordering
+- Versioned binary snapshots with checksums
+- Write-ahead logging (WAL) for operation replay
+- Restart recovery and truncated WAL tail repair
+- Checkpoint-assisted recovery using WAL offsets
+- WAL fingerprint verification
+- Linux filesystem synchronization for WAL and snapshot writes
+- Automated tests using GoogleTest
 
-- Vector types and three distance metrics, all with a "smaller is closer" convention
-  ([ADR 0001](docs/adr/0001-distance-conventions.md)):
-  - squared L2
-  - inner product (returned as `-dot`)
-  - cosine distance (`1 - cos`, rejects zero vectors)
-- Input validation: every public distance function rejects empty, mismatched and non-finite
-  (NaN or infinity) vectors with `std::invalid_argument`.
-- Unit tests, including randomized tests against a double-precision reference.
-- CI on GCC, Clang and GCC with AddressSanitizer and UndefinedBehaviorSanitizer, plus a formatting
-  check.
+## Technology
 
-## Planned
+- C++20
+- CMake
+- GoogleTest
+- Linux / WSL
+- GitHub Actions
 
-| Area | Feature | Milestone |
-| --- | --- | --- |
-| Search | Exact top-k search (correctness oracle) | v0.1 |
-| Storage | Binary snapshot format with checksums | v0.2 |
-| Storage | Write-ahead log, durable acknowledgment, crash recovery | v0.2 |
-| Search | HNSW approximate search, recall vs. latency benchmarks | v0.3 |
-| Concurrency | Single-writer / multi-reader access, ThreadSanitizer stress tests | v0.3 |
-| Integration | Python bindings (pybind11) | v0.4 |
+## Architecture
 
-## Building
+Kern is organized into several components:
 
-Requirements: CMake ≥ 3.20, a C++20 compiler (GCC ≥ 11 or Clang ≥ 14) and Ninja (optional).
-Developed on Linux and WSL2.
+| Component | Responsibility |
+|---|---|
+| Distance | Vector validation and distance calculations |
+| VectorIndex | In-memory vector storage and exact top-K search |
+| Snapshot | Versioned binary serialization and loading |
+| WriteAheadLog | Append-only mutation records and replay |
+| LoggedVectorIndex | Automatic WAL recording for updates |
+| CheckpointedVectorIndex | Snapshot-assisted WAL recovery |
+| Durable I/O | Filesystem synchronization helpers |
 
-```bash
-cmake -S . -B build -G Ninja
-cmake --build build
-ctest --test-dir build --output-on-failure
-```
+Exact search evaluates stored vectors and ranks candidates by distance. It does not currently use an approximate nearest-neighbor graph or tree index.
 
-GoogleTest is used if installed (`sudo apt install libgtest-dev`); otherwise CMake downloads a
-pinned release.
+## Build
 
-### Useful options
-
-| Option | Default | Purpose |
-| --- | --- | --- |
-| `KERN_BUILD_TESTS` | `ON` | Build the unit tests |
-| `KERN_WERROR` | `OFF` | Treat warnings as errors (CI turns this on) |
-| `KERN_SANITIZE` | empty | e.g. `address,undefined` or `thread` |
+Requires a C++20 compiler and CMake 3.20 or newer.
 
 ```bash
-# Debug build with AddressSanitizer + UndefinedBehaviorSanitizer
-cmake -S . -B build-asan -G Ninja -DCMAKE_BUILD_TYPE=Debug -DKERN_SANITIZE=address,undefined
-cmake --build build-asan && ctest --test-dir build-asan --output-on-failure
-```
-
-## Layout
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+cmake --build build -j 2
 
 ```
-include/kern/   public headers
-src/                  implementation
-tests/                GoogleTest unit tests
-docs/adr/             architecture decision records
-docs/ROADMAP.md       plan, milestones and initial issues
-```
 
-## Performance
+## Tests
 
-No benchmarks have been run yet. Results will be added here with hardware, compiler, dataset and
-methodology recorded.
+Build and run the automated tests:
 
-## Known limitations
+    cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+    cmake --build build -j 2
+    ctest --test-dir build --output-on-failure
 
-- Distance kernels are scalar loops that rely on compiler auto-vectorization. No explicit SIMD yet.
-- There is no storage, indexing or search yet.
+Kern has 64 automated tests covering distance calculations,
+exact vector search, snapshots, WAL replay, and checkpoint recovery.
+
+## Benchmarks
+
+Benchmark source: `benchmarks/bench.cpp`.
+
+Five-trial medians using 16-dimensional vectors:
+
+| Metric | 1K | 10K | 100K |
+|---|---:|---:|---:|
+| In-memory inserts/sec | 11.18M | 14.11M | 10.23M |
+| Top-10 search | 0.012 ms | 0.125 ms | 1.235 ms |
+| Snapshot save | 0.245 ms | 1.643 ms | 15.277 ms |
+| Snapshot load | 0.197 ms | 1.907 ms | 19.715 ms |
+| Snapshot size | 0.069 MiB | 0.687 MiB | 6.866 MiB |
+
+Benchmarks were conducted on Ubuntu WSL.
+Insertion throughput excludes WAL-backed writes.
+
+## Limitations
+
+- Exact search scales linearly with vector count.
+- No approximate nearest-neighbor index.
+- No multi-writer concurrency support.
+- WAL validation becomes more expensive as the log grows.
+- Checkpointing does not yet compact the WAL.
+- Full power-loss recovery is not guaranteed.
 
 ## License
 
