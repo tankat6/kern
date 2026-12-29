@@ -121,5 +121,69 @@ TEST_F(CheckpointTest, RejectsMismatchedDimensions) {
       std::exception);
 }
 
+
+TEST_F(CheckpointTest, RejectsReplacedWal) {
+  {
+    CheckpointedVectorIndex index(2, Metric::kL2, base_);
+    index.insert(1, std::vector<float>{1, 2});
+    index.checkpoint();
+    index.insert(2, std::vector<float>{3, 4});
+  }
+
+  // Replace the original WAL with a different valid log
+  // containing records of the same length.
+  const auto wal_path =
+      std::filesystem::path(base_.string() + ".wal");
+
+  std::filesystem::remove(wal_path);
+
+  {
+    WriteAheadLog replacement(wal_path);
+    replacement.append_insert(100, std::vector<float>{9, 9});
+    replacement.append_insert(200, std::vector<float>{8, 8});
+  }
+
+  // A checkpoint must not silently trust an unrelated WAL.
+  EXPECT_THROW(
+      CheckpointedVectorIndex(2, Metric::kL2, base_),
+      std::runtime_error);
+}
+
+
+TEST_F(CheckpointTest, RejectsMissingWalAfterCheckpoint) {
+  {
+    CheckpointedVectorIndex index(2, Metric::kL2, base_);
+    index.insert(1, std::vector<float>{1, 2});
+    index.checkpoint();
+  }
+
+  std::filesystem::remove(base_.string() + ".wal");
+
+  EXPECT_THROW(
+      CheckpointedVectorIndex(2, Metric::kL2, base_),
+      std::runtime_error);
+}
+
+TEST_F(CheckpointTest, RejectsModifiedWalPrefix) {
+  {
+    CheckpointedVectorIndex index(2, Metric::kL2, base_);
+    index.insert(1, std::vector<float>{1, 2});
+    index.checkpoint();
+  }
+
+  auto wal = std::filesystem::path(base_.string() + ".wal");
+
+  {
+    std::fstream stream(
+        wal, std::ios::binary | std::ios::in | std::ios::out);
+    stream.seekp(15);
+    stream.put('X');
+  }
+
+  EXPECT_THROW(
+      CheckpointedVectorIndex(2, Metric::kL2, base_),
+      std::runtime_error);
+}
+
 }  // namespace
 }  // namespace kern

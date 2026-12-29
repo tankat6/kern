@@ -2,12 +2,101 @@
 
 #include <algorithm>
 #include <cstdint>
+#include <fstream>
+#include <string_view>
 #include <stdexcept>
 #include <string>
 #include <utility>
 #include <vector>
 
 namespace kern {
+
+namespace {
+
+// FNV-1a fingerprint of the checkpoint's WAL prefix.
+// Detects accidental replacement; not a cryptographic signature.
+std::uint64_t wal_fingerprint(
+    const std::filesystem::path& path,
+    std::uint64_t offset) {
+  std::uint64_t hash = 14695981039346656037ULL;
+
+  if (offset == 0) {
+    return hash;
+  }
+
+  std::ifstream in(path, std::ios::binary);
+  if (!in) {
+    throw std::runtime_error("checkpoint WAL is missing");
+  }
+
+  for (std::uint64_t i = 0; i < offset; ++i) {
+    char byte = 0;
+    if (!in.get(byte)) {
+      throw std::runtime_error("checkpoint WAL is too short");
+    }
+
+    hash ^= static_cast<unsigned char>(byte);
+    hash *= 1099511628211ULL;
+  }
+
+  return hash;
+}
+
+std::filesystem::path fingerprint_path(
+    const std::filesystem::path& snapshot) {
+  auto result = snapshot;
+  result += ".walhash";
+  return result;
+}
+
+void save_fingerprint(
+    const std::filesystem::path& snapshot,
+    std::uint64_t fingerprint) {
+  const auto path = fingerprint_path(snapshot);
+  auto temporary = path;
+  temporary += ".tmp";
+
+  {
+    std::ofstream out(temporary, std::ios::trunc);
+    if (!out) {
+      throw std::runtime_error("cannot write WAL fingerprint");
+    }
+
+    out << fingerprint << '\n';
+    out.close();
+
+    if (!out) {
+      throw std::runtime_error("WAL fingerprint write failed");
+    }
+  }
+
+  std::filesystem::rename(temporary, path);
+}
+
+bool matches_fingerprint(
+    const std::filesystem::path& snapshot,
+    const std::filesystem::path& wal,
+    std::uint64_t offset) {
+  std::ifstream in(fingerprint_path(snapshot));
+  if (!in) {
+    return false;
+  }
+
+  std::string recorded;
+  if (!std::getline(in, recorded)) {
+    return false;
+  }
+
+  if (in.peek() != std::char_traits<char>::eof()) {
+    return false;
+  }
+
+  return recorded ==
+      std::to_string(wal_fingerprint(wal, offset));
+}
+
+}  // namespace
+
 
 CheckpointedVectorIndex::CheckpointedVectorIndex(
     std::size_t dimensions,
@@ -81,6 +170,11 @@ CheckpointedVectorIndex::CheckpointedVectorIndex(
         continue;
       }
 
+      if (!matches_fingerprint(
+              path, base_.string() + ".wal", offset)) {
+        continue;
+      }
+
       wal_.replay_from(restored, offset);
       index_ = std::move(restored);
       return;
@@ -129,7 +223,11 @@ void CheckpointedVectorIndex::checkpoint() const {
       base_.string() + ".checkpoint." +
       std::to_string(offset) + ".kern";
 
+  const auto fingerprint =
+      wal_fingerprint(base_.string() + ".wal", offset);
+
   index_.save(path);
+  save_fingerprint(path, fingerprint);
 }
 
 }  // namespace kern
