@@ -1,4 +1,5 @@
 #include "kern/vector_index.h"
+#include "kern/durable_io.h"
 
 #include <algorithm>
 #include <bit>
@@ -122,7 +123,11 @@ void VectorIndex::save(const std::filesystem::path& path) const {
       }
     }
 
+    // Ensure the temporary snapshot is synchronized before
+    // making it visible at the final path.
+    durable_io::sync_path(temp);
     std::filesystem::rename(temp, path);
+    durable_io::sync_parent(path);
   } catch (...) {
     std::error_code ignored;
     std::filesystem::remove(temp, ignored);

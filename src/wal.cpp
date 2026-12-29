@@ -3,6 +3,10 @@
 #include "kern/distance.h"
 
 #include <bit>
+#include <cerrno>
+#include <fcntl.h>
+#include <system_error>
+#include <unistd.h>
 #include <cstdint>
 #include <fstream>
 #include <limits>
@@ -48,11 +52,49 @@ std::uint64_t checksum(const Bytes& bytes) {
   return hash;
 }
 
-void write_bytes(std::ofstream& out, const Bytes& bytes) {
-  out.write(reinterpret_cast<const char*>(bytes.data()),
-            static_cast<std::streamsize>(bytes.size()));
-  if (!out) {
-    throw std::runtime_error("WAL write failed");
+
+void write_all(int fd, const std::uint8_t* data,
+               std::size_t count) {
+  while (count > 0) {
+    const auto written = ::write(fd, data, count);
+
+    if (written < 0 && errno == EINTR) {
+      continue;
+    }
+    if (written <= 0) {
+      throw std::runtime_error("WAL write failed");
+    }
+
+    const auto size = static_cast<std::size_t>(written);
+    data += size;
+    count -= size;
+  }
+}
+
+void sync_parent_directory(
+    const std::filesystem::path& path) {
+  auto parent = path.parent_path();
+  if (parent.empty()) {
+    parent = ".";
+  }
+
+  const int fd = ::open(
+      parent.c_str(), O_RDONLY | O_DIRECTORY | O_CLOEXEC);
+
+  if (fd < 0) {
+    throw std::system_error(
+        errno, std::generic_category(),
+        "cannot open WAL directory");
+  }
+
+  const int result = ::fsync(fd);
+  const int saved_errno = errno;
+  ::close(fd);
+
+  if (result != 0) {
+    throw std::system_error(
+        saved_errno, std::generic_category(),
+        "WAL directory sync failed");
   }
 }
 
@@ -139,6 +181,7 @@ std::vector<Record> parse(const Bytes& bytes) {
   return records;
 }
 
+
 void append_record(const std::filesystem::path& path,
                    const Bytes& payload) {
   if (payload.size() > kMaxRecord) {
@@ -148,31 +191,64 @@ void append_record(const std::filesystem::path& path,
   const bool exists = std::filesystem::exists(path);
 
   if (exists) {
-    // Refuse to append to an already damaged log.
+    // Reject existing corruption before appending.
     parse(read_all(path));
   }
 
-  std::ofstream out(path, std::ios::binary | std::ios::app);
-  if (!out) {
-    throw std::runtime_error("cannot open WAL for append");
-  }
+  Bytes record;
 
   if (!exists) {
-    out.write(kMagic, 8);
+    for (int i = 0; i < 8; ++i) {
+      record.push_back(
+          static_cast<std::uint8_t>(kMagic[i]));
+    }
   }
 
-  Bytes record;
   put(record, payload.size(), 4);
-  record.insert(record.end(), payload.begin(), payload.end());
+  record.insert(record.end(),
+                payload.begin(), payload.end());
   put(record, checksum(payload), 8);
 
-  write_bytes(out, record);
-  out.flush();
+  const int fd = ::open(
+      path.c_str(),
+      O_WRONLY | O_CREAT | O_APPEND | O_CLOEXEC,
+      0644);
 
-  if (!out) {
-    throw std::runtime_error("WAL flush failed");
+  if (fd < 0) {
+    throw std::system_error(
+        errno, std::generic_category(),
+        "cannot open WAL");
+  }
+
+  try {
+    write_all(fd, record.data(), record.size());
+
+    // Wait for WAL data to reach the filesystem's
+    // synchronization boundary before acknowledging it.
+    if (::fdatasync(fd) != 0) {
+      throw std::system_error(
+          errno, std::generic_category(),
+          "WAL fdatasync failed");
+    }
+
+    // Close exactly once, including when close reports an error.
+  } catch (...) {
+    ::close(fd);
+    throw;
+  }
+
+  if (::close(fd) != 0) {
+    throw std::system_error(
+        errno, std::generic_category(),
+        "WAL close failed");
+  }
+
+  // A newly created WAL also needs its directory entry synced.
+  if (!exists) {
+    sync_parent_directory(path);
   }
 }
+
 
 }  // namespace
 

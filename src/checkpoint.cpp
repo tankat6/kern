@@ -1,4 +1,5 @@
 #include "kern/checkpoint.h"
+#include "kern/durable_io.h"
 
 #include <algorithm>
 #include <cstdint>
@@ -70,7 +71,10 @@ void save_fingerprint(
     }
   }
 
+  // Persist metadata before publishing its directory entry.
+  durable_io::sync_path(temporary);
   std::filesystem::rename(temporary, path);
+  durable_io::sync_parent(path);
 }
 
 bool matches_fingerprint(

@@ -204,5 +204,24 @@ TEST_F(WalTest, RefusesToRepairCorruptedCompleteRecord) {
             original_size);
 }
 
+
+TEST_F(WalTest, ReopensAfterSynchronizedWrites) {
+  {
+    WriteAheadLog wal(path_);
+    wal.append_insert(10, std::vector<float>{1, 2});
+    wal.append_insert(20, std::vector<float>{3, 4});
+  }
+
+  WriteAheadLog reopened(path_);
+  VectorIndex restored(2);
+
+  reopened.replay(restored);
+
+  ASSERT_EQ(restored.size(), 2u);
+  EXPECT_EQ(
+      restored.search(std::vector<float>{1, 2}, 1)[0].id,
+      10u);
+}
+
 }  // namespace
 }  // namespace kern
