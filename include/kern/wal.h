@@ -2,6 +2,7 @@
 
 #include "kern/vector_index.h"
 
+#include <cstdint>
 #include <filesystem>
 
 namespace kern {
@@ -19,6 +20,13 @@ class WriteAheadLog {
   // Replay logged operations into an existing index.
   // Corrupted or incomplete records raise an exception.
   void replay(VectorIndex& index) const;
+
+  // Validated end position of the log, or zero if absent.
+  std::uint64_t end_offset() const;
+
+  // Replay operations after a checkpoint boundary.
+  void replay_from(VectorIndex& index,
+                   std::uint64_t offset) const;
 
   // Remove an incomplete final record, preserving valid earlier records.
   // Corrupted complete records are rejected.

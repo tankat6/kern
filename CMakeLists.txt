@@ -29,6 +29,7 @@ add_library(kern
   src/snapshot.cpp
   src/wal.cpp
   src/logged_vector_index.cpp
+  src/checkpoint.cpp
 )
 add_library(kern::kern ALIAS kern)
 

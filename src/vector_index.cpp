@@ -91,4 +91,8 @@ std::size_t VectorIndex::dimensions() const noexcept {
   return dimensions_;
 }
 
+Metric VectorIndex::metric() const noexcept {
+  return metric_;
+}
+
 }  // namespace kern

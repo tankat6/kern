@@ -287,4 +287,64 @@ bool WriteAheadLog::repair_truncated_tail() const {
   return true;
 }
 
+
+std::uint64_t WriteAheadLog::end_offset() const {
+  if (!std::filesystem::exists(path_)) {
+    return 0;
+  }
+
+  const auto bytes = read_all(path_);
+  parse(bytes);
+  return bytes.size();
+}
+
+void WriteAheadLog::replay_from(
+    VectorIndex& index, std::uint64_t offset) const {
+  if (!std::filesystem::exists(path_)) {
+    if (offset != 0) {
+      throw std::runtime_error("checkpoint WAL is missing");
+    }
+    return;
+  }
+
+  const auto bytes = read_all(path_);
+  parse(bytes);  // Validate the complete WAL first.
+
+  if (offset == 0) {
+    offset = 8;
+  }
+
+  // Verify that the checkpoint offset ends at a record boundary.
+  std::size_t pos = 8;
+  bool boundary = (offset == 8);
+
+  while (pos < bytes.size()) {
+    auto length = get(bytes, pos, 4);
+    pos += static_cast<std::size_t>(length) + 8;
+    if (pos == offset) {
+      boundary = true;
+    }
+  }
+
+  if (!boundary || offset > bytes.size()) {
+    throw std::runtime_error("invalid WAL checkpoint offset");
+  }
+
+  // Construct a valid WAL containing only the newer records.
+  Bytes remaining(bytes.begin(), bytes.begin() + 8);
+  remaining.insert(
+      remaining.end(),
+      bytes.begin() + static_cast<std::ptrdiff_t>(offset),
+      bytes.end());
+
+  const auto records = parse(remaining);
+  for (const auto& record : records) {
+    if (record.operation == 1) {
+      index.insert(record.id, record.values);
+    } else {
+      index.remove(record.id);
+    }
+  }
+}
+
 }  // namespace kern

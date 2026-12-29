@@ -37,6 +37,7 @@ class VectorIndex {
 
   std::size_t size() const noexcept;
   std::size_t dimensions() const noexcept;
+  Metric metric() const noexcept;
 
  private:
   void validate_input(VectorView values) const;
