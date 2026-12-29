@@ -2,18 +2,13 @@
 
 namespace kern {
 
-LoggedVectorIndex::LoggedVectorIndex(
-    std::size_t dimensions,
-    Metric metric,
-    const std::filesystem::path& wal_path)
-    : metric_(metric),
-      index_(dimensions, metric),
-      wal_(wal_path) {
+LoggedVectorIndex::LoggedVectorIndex(std::size_t dimensions, Metric metric,
+                                     const std::filesystem::path& wal_path)
+    : metric_(metric), index_(dimensions, metric), wal_(wal_path) {
   wal_.replay(index_);
 }
 
-void LoggedVectorIndex::insert(
-    VectorId id, VectorView values) {
+void LoggedVectorIndex::insert(VectorId id, VectorView values) {
   // Reuse VectorIndex's validation before appending.
   VectorIndex validator(index_.dimensions(), metric_);
   validator.insert(id, values);
@@ -35,8 +30,7 @@ bool LoggedVectorIndex::remove(VectorId id) {
   return index_.remove(id);
 }
 
-std::vector<SearchResult> LoggedVectorIndex::search(
-    VectorView query, std::size_t k) const {
+std::vector<SearchResult> LoggedVectorIndex::search(VectorView query, std::size_t k) const {
   return index_.search(query, k);
 }
 

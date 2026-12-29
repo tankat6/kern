@@ -14,20 +14,14 @@ namespace {
 class SnapshotTest : public ::testing::Test {
  protected:
   void SetUp() override {
-    const auto stamp =
-        std::chrono::steady_clock::now().time_since_epoch().count();
-    dir_ = std::filesystem::temp_directory_path() /
-           ("kern-test-" + std::to_string(stamp));
+    const auto stamp = std::chrono::steady_clock::now().time_since_epoch().count();
+    dir_ = std::filesystem::temp_directory_path() / ("kern-test-" + std::to_string(stamp));
     std::filesystem::create_directories(dir_);
   }
 
-  void TearDown() override {
-    std::filesystem::remove_all(dir_);
-  }
+  void TearDown() override { std::filesystem::remove_all(dir_); }
 
-  std::filesystem::path file(const char* name) const {
-    return dir_ / name;
-  }
+  std::filesystem::path file(const char* name) const { return dir_ / name; }
 
   std::filesystem::path dir_;
 };
@@ -112,15 +106,12 @@ TEST_F(SnapshotTest, RejectsCorruptedSnapshot) {
   index.save(file("corrupt.kern"));
 
   {
-    std::fstream stream(file("corrupt.kern"),
-                        std::ios::binary | std::ios::in |
-                        std::ios::out);
+    std::fstream stream(file("corrupt.kern"), std::ios::binary | std::ios::in | std::ios::out);
     stream.seekp(30);
     stream.put('X');
   }
 
-  EXPECT_THROW(VectorIndex::load(file("corrupt.kern")),
-               std::runtime_error);
+  EXPECT_THROW(VectorIndex::load(file("corrupt.kern")), std::runtime_error);
 }
 
 TEST_F(SnapshotTest, RejectsTruncatedSnapshot) {
@@ -129,8 +120,7 @@ TEST_F(SnapshotTest, RejectsTruncatedSnapshot) {
     out << "KERN";
   }
 
-  EXPECT_THROW(VectorIndex::load(file("short.kern")),
-               std::runtime_error);
+  EXPECT_THROW(VectorIndex::load(file("short.kern")), std::runtime_error);
 }
 
 TEST_F(SnapshotTest, IdenticalDataProducesIdenticalSnapshots) {
@@ -149,10 +139,8 @@ TEST_F(SnapshotTest, IdenticalDataProducesIdenticalSnapshots) {
   std::ifstream a(file("first.kern"), std::ios::binary);
   std::ifstream b(file("second.kern"), std::ios::binary);
 
-  const std::vector<char> left{
-      std::istreambuf_iterator<char>(a), {}};
-  const std::vector<char> right{
-      std::istreambuf_iterator<char>(b), {}};
+  const std::vector<char> left{std::istreambuf_iterator<char>(a), {}};
+  const std::vector<char> right{std::istreambuf_iterator<char>(b), {}};
 
   EXPECT_EQ(left, right);
 }

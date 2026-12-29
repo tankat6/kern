@@ -14,9 +14,7 @@ VectorIndex::VectorIndex(std::size_t dimensions, Metric metric)
     throw std::invalid_argument("dimensions must be positive");
   }
 
-  if (metric != Metric::kL2 &&
-      metric != Metric::kInnerProduct &&
-      metric != Metric::kCosine) {
+  if (metric != Metric::kL2 && metric != Metric::kInnerProduct && metric != Metric::kCosine) {
     throw std::invalid_argument("unsupported metric");
   }
 }
@@ -29,8 +27,7 @@ void VectorIndex::validate_input(VectorView values) const {
   validate_vector(values);
 
   if (metric_ == Metric::kCosine && norm(values) == 0.0f) {
-    throw std::invalid_argument(
-        "cosine distance requires a nonzero vector");
+    throw std::invalid_argument("cosine distance requires a nonzero vector");
   }
 }
 
@@ -46,8 +43,7 @@ bool VectorIndex::remove(VectorId id) {
   return vectors_.erase(id) != 0;
 }
 
-std::vector<SearchResult> VectorIndex::search(
-    VectorView query, std::size_t k) const {
+std::vector<SearchResult> VectorIndex::search(VectorView query, std::size_t k) const {
   validate_input(query);
 
   std::vector<SearchResult> results;
@@ -64,8 +60,7 @@ std::vector<SearchResult> VectorIndex::search(
   }
 
   // Lower distance wins. IDs break ties deterministically.
-  const auto closer = [](const SearchResult& a,
-                         const SearchResult& b) {
+  const auto closer = [](const SearchResult& a, const SearchResult& b) {
     if (a.distance != b.distance) {
       return a.distance < b.distance;
     }
@@ -74,10 +69,10 @@ std::vector<SearchResult> VectorIndex::search(
 
   const std::size_t count = std::min(k, results.size());
 
-  std::partial_sort(results.begin(),
-                    results.begin() + count,
-                    results.end(),
-                    closer);
+  std::partial_sort(
+      results.begin(),
+      results.begin() + static_cast<std::vector<SearchResult>::difference_type>(count),
+      results.end(), closer);
 
   results.resize(count);
   return results;

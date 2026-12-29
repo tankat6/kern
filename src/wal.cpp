@@ -2,15 +2,15 @@
 
 #include "kern/distance.h"
 
+#include <fcntl.h>
+#include <unistd.h>
 #include <bit>
 #include <cerrno>
-#include <fcntl.h>
-#include <system_error>
-#include <unistd.h>
 #include <cstdint>
 #include <fstream>
 #include <limits>
 #include <stdexcept>
+#include <system_error>
 #include <utility>
 #include <vector>
 
@@ -29,10 +29,8 @@ void put(Bytes& bytes, std::uint64_t value, int count) {
   }
 }
 
-std::uint64_t get(const Bytes& bytes,
-                  std::size_t& pos, int count) {
-  if (pos > bytes.size() ||
-      bytes.size() - pos < static_cast<std::size_t>(count)) {
+std::uint64_t get(const Bytes& bytes, std::size_t& pos, int count) {
+  if (pos > bytes.size() || bytes.size() - pos < static_cast<std::size_t>(count)) {
     throw std::runtime_error("truncated WAL record");
   }
 
@@ -52,9 +50,7 @@ std::uint64_t checksum(const Bytes& bytes) {
   return hash;
 }
 
-
-void write_all(int fd, const std::uint8_t* data,
-               std::size_t count) {
+void write_all(int fd, const std::uint8_t* data, std::size_t count) {
   while (count > 0) {
     const auto written = ::write(fd, data, count);
 
@@ -71,20 +67,16 @@ void write_all(int fd, const std::uint8_t* data,
   }
 }
 
-void sync_parent_directory(
-    const std::filesystem::path& path) {
+void sync_parent_directory(const std::filesystem::path& path) {
   auto parent = path.parent_path();
   if (parent.empty()) {
     parent = ".";
   }
 
-  const int fd = ::open(
-      parent.c_str(), O_RDONLY | O_DIRECTORY | O_CLOEXEC);
+  const int fd = ::open(parent.c_str(), O_RDONLY | O_DIRECTORY | O_CLOEXEC);
 
   if (fd < 0) {
-    throw std::system_error(
-        errno, std::generic_category(),
-        "cannot open WAL directory");
+    throw std::system_error(errno, std::generic_category(), "cannot open WAL directory");
   }
 
   const int result = ::fsync(fd);
@@ -92,9 +84,7 @@ void sync_parent_directory(
   ::close(fd);
 
   if (result != 0) {
-    throw std::system_error(
-        saved_errno, std::generic_category(),
-        "WAL directory sync failed");
+    throw std::system_error(saved_errno, std::generic_category(), "WAL directory sync failed");
   }
 }
 
@@ -104,9 +94,7 @@ Bytes read_all(const std::filesystem::path& path) {
     throw std::runtime_error("cannot open WAL");
   }
 
-  return Bytes(
-      std::istreambuf_iterator<char>(in),
-      std::istreambuf_iterator<char>());
+  return Bytes(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
 }
 
 struct Record {
@@ -150,8 +138,7 @@ std::vector<Record> parse(const Bytes& bytes) {
     }
 
     std::size_t offset = 0;
-    const auto operation =
-        static_cast<std::uint8_t>(get(payload, offset, 1));
+    const auto operation = static_cast<std::uint8_t>(get(payload, offset, 1));
     const auto id = get(payload, offset, 8);
     const auto dimensions = get(payload, offset, 4);
 
@@ -161,17 +148,14 @@ std::vector<Record> parse(const Bytes& bytes) {
 
     if ((operation == 2 && dimensions != 0) ||
         (operation == 1 &&
-         (dimensions == 0 ||
-          dimensions > (length - 13) / 4 ||
-          length != 13 + 4ULL * dimensions))) {
+         (dimensions == 0 || dimensions > (length - 13) / 4 || length != 13 + 4ULL * dimensions))) {
       throw std::runtime_error("invalid WAL dimensions");
     }
 
     Record record{operation, id, {}};
 
     for (std::uint32_t i = 0; i < dimensions; ++i) {
-      const auto bits =
-          static_cast<std::uint32_t>(get(payload, offset, 4));
+      const auto bits = static_cast<std::uint32_t>(get(payload, offset, 4));
       record.values.push_back(std::bit_cast<float>(bits));
     }
 
@@ -181,9 +165,7 @@ std::vector<Record> parse(const Bytes& bytes) {
   return records;
 }
 
-
-void append_record(const std::filesystem::path& path,
-                   const Bytes& payload) {
+void append_record(const std::filesystem::path& path, const Bytes& payload) {
   if (payload.size() > kMaxRecord) {
     throw std::invalid_argument("WAL record too large");
   }
@@ -199,25 +181,18 @@ void append_record(const std::filesystem::path& path,
 
   if (!exists) {
     for (int i = 0; i < 8; ++i) {
-      record.push_back(
-          static_cast<std::uint8_t>(kMagic[i]));
+      record.push_back(static_cast<std::uint8_t>(kMagic[i]));
     }
   }
 
   put(record, payload.size(), 4);
-  record.insert(record.end(),
-                payload.begin(), payload.end());
+  record.insert(record.end(), payload.begin(), payload.end());
   put(record, checksum(payload), 8);
 
-  const int fd = ::open(
-      path.c_str(),
-      O_WRONLY | O_CREAT | O_APPEND | O_CLOEXEC,
-      0644);
+  const int fd = ::open(path.c_str(), O_WRONLY | O_CREAT | O_APPEND | O_CLOEXEC, 0644);
 
   if (fd < 0) {
-    throw std::system_error(
-        errno, std::generic_category(),
-        "cannot open WAL");
+    throw std::system_error(errno, std::generic_category(), "cannot open WAL");
   }
 
   try {
@@ -226,9 +201,7 @@ void append_record(const std::filesystem::path& path,
     // Wait for WAL data to reach the filesystem's
     // synchronization boundary before acknowledging it.
     if (::fdatasync(fd) != 0) {
-      throw std::system_error(
-          errno, std::generic_category(),
-          "WAL fdatasync failed");
+      throw std::system_error(errno, std::generic_category(), "WAL fdatasync failed");
     }
 
     // Close exactly once, including when close reports an error.
@@ -238,9 +211,7 @@ void append_record(const std::filesystem::path& path,
   }
 
   if (::close(fd) != 0) {
-    throw std::system_error(
-        errno, std::generic_category(),
-        "WAL close failed");
+    throw std::system_error(errno, std::generic_category(), "WAL close failed");
   }
 
   // A newly created WAL also needs its directory entry synced.
@@ -249,18 +220,15 @@ void append_record(const std::filesystem::path& path,
   }
 }
 
-
 }  // namespace
 
-WriteAheadLog::WriteAheadLog(std::filesystem::path path)
-    : path_(std::move(path)) {
+WriteAheadLog::WriteAheadLog(std::filesystem::path path) : path_(std::move(path)) {
   if (path_.empty()) {
     throw std::invalid_argument("WAL path is empty");
   }
 }
 
-void WriteAheadLog::append_insert(VectorId id,
-                                  VectorView values) {
+void WriteAheadLog::append_insert(VectorId id, VectorView values) {
   validate_vector(values);
 
   if (values.size() > (kMaxRecord - 13) / 4) {
@@ -304,7 +272,6 @@ void WriteAheadLog::replay(VectorIndex& index) const {
     }
   }
 }
-
 
 bool WriteAheadLog::repair_truncated_tail() const {
   if (!std::filesystem::exists(path_)) {
@@ -350,9 +317,7 @@ bool WriteAheadLog::repair_truncated_tail() const {
 
   // Verify the complete prefix, including checksums and structure,
   // before changing the file.
-  const Bytes prefix(bytes.begin(),
-                     bytes.begin() +
-                         static_cast<std::ptrdiff_t>(valid_end));
+  const Bytes prefix(bytes.begin(), bytes.begin() + static_cast<std::ptrdiff_t>(valid_end));
   parse(prefix);
 
   if (!truncated) {
@@ -362,7 +327,6 @@ bool WriteAheadLog::repair_truncated_tail() const {
   std::filesystem::resize_file(path_, valid_end);
   return true;
 }
-
 
 std::uint64_t WriteAheadLog::end_offset() const {
   if (!std::filesystem::exists(path_)) {
@@ -374,8 +338,7 @@ std::uint64_t WriteAheadLog::end_offset() const {
   return bytes.size();
 }
 
-void WriteAheadLog::replay_from(
-    VectorIndex& index, std::uint64_t offset) const {
+void WriteAheadLog::replay_from(VectorIndex& index, std::uint64_t offset) const {
   if (!std::filesystem::exists(path_)) {
     if (offset != 0) {
       throw std::runtime_error("checkpoint WAL is missing");
@@ -408,10 +371,8 @@ void WriteAheadLog::replay_from(
 
   // Construct a valid WAL containing only the newer records.
   Bytes remaining(bytes.begin(), bytes.begin() + 8);
-  remaining.insert(
-      remaining.end(),
-      bytes.begin() + static_cast<std::ptrdiff_t>(offset),
-      bytes.end());
+  remaining.insert(remaining.end(), bytes.begin() + static_cast<std::ptrdiff_t>(offset),
+                   bytes.end());
 
   const auto records = parse(remaining);
   for (const auto& record : records) {

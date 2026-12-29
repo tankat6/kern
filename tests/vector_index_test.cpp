@@ -75,22 +75,16 @@ TEST(VectorIndexTest, LimitsResultsToAvailableVectors) {
 TEST(VectorIndexTest, RejectsWrongDimensions) {
   VectorIndex index(2);
 
-  EXPECT_THROW(
-      index.insert(1, std::vector<float>{1, 2, 3}),
-      std::invalid_argument);
+  EXPECT_THROW(index.insert(1, std::vector<float>{1, 2, 3}), std::invalid_argument);
 
-  EXPECT_THROW(
-      index.search(std::vector<float>{1}, 1),
-      std::invalid_argument);
+  EXPECT_THROW(index.search(std::vector<float>{1}, 1), std::invalid_argument);
 }
 
 TEST(VectorIndexTest, RejectsInvalidNumbers) {
   VectorIndex index(2);
 
-  EXPECT_THROW(
-      index.insert(1, std::vector<float>{
-          1, std::numeric_limits<float>::quiet_NaN()}),
-      std::invalid_argument);
+  EXPECT_THROW(index.insert(1, std::vector<float>{1, std::numeric_limits<float>::quiet_NaN()}),
+               std::invalid_argument);
 }
 
 TEST(VectorIndexTest, RejectsZeroDimensions) {
@@ -126,9 +120,7 @@ TEST(VectorIndexTest, CosineSearch) {
 TEST(VectorIndexTest, RejectsZeroCosineVector) {
   VectorIndex index(2, Metric::kCosine);
 
-  EXPECT_THROW(
-      index.insert(1, std::vector<float>{0, 0}),
-      std::invalid_argument);
+  EXPECT_THROW(index.insert(1, std::vector<float>{0, 0}), std::invalid_argument);
 }
 
 }  // namespace

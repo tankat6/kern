@@ -25,8 +25,7 @@ class WriteAheadLog {
   std::uint64_t end_offset() const;
 
   // Replay operations after a checkpoint boundary.
-  void replay_from(VectorIndex& index,
-                   std::uint64_t offset) const;
+  void replay_from(VectorIndex& index, std::uint64_t offset) const;
 
   // Remove an incomplete final record, preserving valid earlier records.
   // Corrupted complete records are rejected.

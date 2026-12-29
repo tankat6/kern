@@ -17,8 +17,7 @@ double measure_ms(F&& function) {
   function();
   auto end = Clock::now();
 
-  return std::chrono::duration<double, std::milli>(
-      end - start).count();
+  return std::chrono::duration<double, std::milli>(end - start).count();
 }
 
 int main() {
@@ -64,13 +63,10 @@ int main() {
       }
     });
 
-    const auto snapshot =
-        std::filesystem::temp_directory_path() /
-        ("kern-benchmark-" + std::to_string(count) + ".kern");
+    const auto snapshot = std::filesystem::temp_directory_path() /
+                          ("kern-benchmark-" + std::to_string(count) + ".kern");
 
-    double save_ms = measure_ms([&] {
-      index.save(snapshot);
-    });
+    double save_ms = measure_ms([&] { index.save(snapshot); });
 
     std::size_t loaded_count = 0;
 
@@ -88,17 +84,10 @@ int main() {
     }
 
     std::cout << "Vectors: " << count << "\n";
-    std::cout << "Insert throughput: "
-              << count / (insert_ms / 1000.0)
-              << " vectors/sec\n";
-    std::cout << "Top-10 search: "
-              << search_ms / queries << " ms/query\n";
-    std::cout << "Snapshot save: "
-              << save_ms << " ms\n";
-    std::cout << "Snapshot load: "
-              << load_ms << " ms\n";
-    std::cout << "Snapshot size: "
-              << bytes / 1024.0 / 1024.0
-              << " MiB\n\n";
+    std::cout << "Insert throughput: " << count / (insert_ms / 1000.0) << " vectors/sec\n";
+    std::cout << "Top-10 search: " << search_ms / queries << " ms/query\n";
+    std::cout << "Snapshot save: " << save_ms << " ms\n";
+    std::cout << "Snapshot load: " << load_ms << " ms\n";
+    std::cout << "Snapshot size: " << bytes / 1024.0 / 1024.0 << " MiB\n\n";
   }
 }

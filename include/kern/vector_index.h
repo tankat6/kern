@@ -16,8 +16,7 @@ struct SearchResult {
 
 class VectorIndex {
  public:
-  explicit VectorIndex(std::size_t dimensions,
-                       Metric metric = Metric::kL2);
+  explicit VectorIndex(std::size_t dimensions, Metric metric = Metric::kL2);
 
   // Insert a vector, or replace one with the same ID.
   void insert(VectorId id, VectorView values);
@@ -26,8 +25,7 @@ class VectorIndex {
   bool remove(VectorId id);
 
   // Find up to k closest vectors, ordered by distance.
-  std::vector<SearchResult> search(VectorView query,
-                                   std::size_t k) const;
+  std::vector<SearchResult> search(VectorView query, std::size_t k) const;
 
   // Save a versioned snapshot to disk.
   void save(const std::filesystem::path& path) const;

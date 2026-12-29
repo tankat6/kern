@@ -1,5 +1,5 @@
-#include "kern/vector_index.h"
 #include "kern/durable_io.h"
+#include "kern/vector_index.h"
 
 #include <algorithm>
 #include <bit>
@@ -30,8 +30,7 @@ void put(Bytes& out, std::uint64_t value, int count) {
 }
 
 std::uint64_t get(const Bytes& in, std::size_t& pos, int count) {
-  if (pos > in.size() || in.size() - pos <
-      static_cast<std::size_t>(count)) {
+  if (pos > in.size() || in.size() - pos < static_cast<std::size_t>(count)) {
     throw std::runtime_error("truncated Kern snapshot");
   }
 
@@ -42,8 +41,7 @@ std::uint64_t get(const Bytes& in, std::size_t& pos, int count) {
   return value;
 }
 
-std::uint64_t checksum(const Bytes& bytes,
-                       std::size_t count) {
+std::uint64_t checksum(const Bytes& bytes, std::size_t count) {
   std::uint64_t hash = 14695981039346656037ULL;
   for (std::size_t i = 0; i < count; ++i) {
     hash ^= bytes[i];
@@ -109,9 +107,8 @@ void VectorIndex::save(const std::filesystem::path& path) const {
         throw std::runtime_error("cannot open snapshot for writing");
       }
 
-      out.write(
-          reinterpret_cast<const char*>(bytes.data()),
-          static_cast<std::streamsize>(bytes.size()));
+      out.write(reinterpret_cast<const char*>(bytes.data()),
+                static_cast<std::streamsize>(bytes.size()));
       out.flush();
 
       if (!out) {
@@ -145,9 +142,7 @@ VectorIndex VectorIndex::load(const std::filesystem::path& path) {
     throw std::runtime_error("cannot open Kern snapshot");
   }
 
-  Bytes bytes{
-      std::istreambuf_iterator<char>(in),
-      std::istreambuf_iterator<char>()};
+  Bytes bytes{std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};
 
   if (in.bad()) {
     throw std::runtime_error("snapshot read failed");
@@ -180,18 +175,14 @@ VectorIndex VectorIndex::load(const std::filesystem::path& path) {
     throw std::runtime_error("invalid snapshot metadata");
   }
 
-  const std::uint64_t entry_size =
-      8ULL + 4ULL * dimensions;
-  const std::uint64_t payload_size =
-      bytes.size() - kHeaderSize - kChecksumSize;
+  const std::uint64_t entry_size = 8ULL + 4ULL * dimensions;
+  const std::uint64_t payload_size = bytes.size() - kHeaderSize - kChecksumSize;
 
-  if (count != payload_size / entry_size ||
-      payload_size % entry_size != 0) {
+  if (count != payload_size / entry_size || payload_size % entry_size != 0) {
     throw std::runtime_error("invalid snapshot length");
   }
 
-  const auto actual_hash =
-      checksum(bytes, bytes.size() - kChecksumSize);
+  const auto actual_hash = checksum(bytes, bytes.size() - kChecksumSize);
 
   std::size_t checksum_pos = bytes.size() - kChecksumSize;
   const auto stored_hash = get(bytes, checksum_pos, 8);
@@ -209,8 +200,7 @@ VectorIndex VectorIndex::load(const std::filesystem::path& path) {
     values.reserve(dimensions);
 
     for (std::uint32_t j = 0; j < dimensions; ++j) {
-      const auto bits = static_cast<std::uint32_t>(
-          get(bytes, pos, 4));
+      const auto bits = static_cast<std::uint32_t>(get(bytes, pos, 4));
       values.push_back(std::bit_cast<float>(bits));
     }
 

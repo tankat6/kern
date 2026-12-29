@@ -13,15 +13,12 @@ namespace kern {
 // Reopens by replaying its log from the beginning.
 class LoggedVectorIndex {
  public:
-  LoggedVectorIndex(std::size_t dimensions,
-                    Metric metric,
-                    const std::filesystem::path& wal_path);
+  LoggedVectorIndex(std::size_t dimensions, Metric metric, const std::filesystem::path& wal_path);
 
   void insert(VectorId id, VectorView values);
   bool remove(VectorId id);
 
-  std::vector<SearchResult> search(VectorView query,
-                                   std::size_t k) const;
+  std::vector<SearchResult> search(VectorView query, std::size_t k) const;
 
   std::size_t size() const noexcept;
 

@@ -13,16 +13,12 @@ namespace kern {
 // Checkpointing does not truncate the WAL in this version.
 class CheckpointedVectorIndex {
  public:
-  CheckpointedVectorIndex(
-      std::size_t dimensions,
-      Metric metric,
-      std::filesystem::path base_path);
+  CheckpointedVectorIndex(std::size_t dimensions, Metric metric, std::filesystem::path base_path);
 
   void insert(VectorId id, VectorView values);
   bool remove(VectorId id);
 
-  std::vector<SearchResult> search(
-      VectorView query, std::size_t k) const;
+  std::vector<SearchResult> search(VectorView query, std::size_t k) const;
 
   std::size_t size() const noexcept;
 
